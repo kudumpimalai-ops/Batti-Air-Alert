@@ -29,13 +29,21 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
-        JobScheduler js = getSystemService(JobScheduler.class);
-        if (js.getPendingJob(1) == null) {
-            js.schedule(new JobInfo.Builder(1, new ComponentName(this, AqiJob.class))
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPeriodic(15 * 60 * 1000)
-                    .setPersisted(true)
-                    .build());
+        try {
+            JobScheduler js = getSystemService(JobScheduler.class);
+            if (js.getPendingJob(1) == null) {
+                js.schedule(new JobInfo.Builder(1, new ComponentName(this, AqiJob.class))
+                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                        .setPeriodic(15 * 60 * 1000)
+                        .setPersisted(true)
+                        .build());
+            }
+        } catch (Exception e) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Background alerts could not start")
+                    .setMessage(e.toString())
+                    .setPositiveButton("OK", null)
+                    .show();
         }
     }
 
