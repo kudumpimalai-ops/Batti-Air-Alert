@@ -1,0 +1,12 @@
+plugins { id "com.android.application" }
+android {
+    namespace "lk.batti.airalert"
+    compileSdk 34
+    defaultConfig {
+        applicationId "lk.batti.airalert"
+        minSdk 26
+        targetSdk 34
+        versionCode 2
+        versionName "1.1"
+    }
+}

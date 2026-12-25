@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Batti Air Alert</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#f3f6f8;color:#14212b}
+main{max-width:460px;margin:auto}
+h1{font-size:1.35rem}
+.card{background:#fff;border-radius:14px;padding:16px;margin-bottom:12px}
+#aqiBox{text-align:center;background:#dde5ea}
+#aqi{font-size:4rem;font-weight:700}
+label{display:block;margin:10px 0 4px}
+select,button{font:inherit;width:100%;padding:12px;border-radius:10px;border:1px solid #aab8c2;box-sizing:border-box;margin-top:6px}
+button{background:#14517a;color:#fff;border:0}
+#stop{background:#b00020;display:none}
+small{color:#52636f;line-height:1.5}
+</style>
+</head>
+<body>
+<main>
+<h1>Batti Air Alert</h1>
+<p>Batticaloa District Air Quality</p>
+
+<div class="card" id="aqiBox" role="status" aria-live="assertive">
+  <div id="aqi">--</div>
+  <div id="level">Loading...</div>
+  <div id="detail"></div>
+  <div id="time"></div>
+</div>
+
+<button id="stop">Stop alarm</button>
+
+<div class="card">
+  <label for="place">Town</label>
+  <select id="place"></select>
+  <label for="limit">Alert me when</label>
+  <select id="limit">
+    <option value="51">AQI 51 or higher (Moderate)</option>
+    <option value="101" selected>AQI 101 or higher (Unhealthy for sensitive groups)</option>
+    <option value="151">AQI 151 or higher (Unhealthy for everyone)</option>
+  </select>
+  <button id="test">Test alarm sound</button>
+</div>
+
+<small>When the app is closed, it checks about every 15 minutes and sends a notification.<br>
+Values are computer model estimates, not local sensor readings. Nearby towns may show the same value. Local smoke, such as burning rubbish, may not appear.<br>
+Data: <a href="https://open-meteo.com/">Open-Meteo</a> / Copernicus CAMS<br><br><b>Developed by AKSHAYAN<br>MMC Technical Solutions</b></small>
+</main>
+
+<script>
+const places=[
+ ["Mavadivembu",7.8167,81.5667],["Batticaloa Town",7.717,81.700],["Kattankudy",7.685,81.728],
+ ["Eravur",7.770,81.604],["Chenkalady",7.785,81.595],
+ ["Valaichchenai",7.920,81.530],["Vakarai",8.133,81.433],
+ ["Kokkadichcholai",7.620,81.720],["Kaluwanchikudy",7.517,81.785]];
+const $=id=>document.getElementById(id);
+places.forEach((p,i)=>$("place").add(new Option(p[0],i)));
+let pos=places[0], audio=null, siren=null, last=null, silenced=false, req=0;
+
+function level(v){
+  if(v<=50) return ["Good","#b7e4a8"];
+  if(v<=100) return ["Moderate","#ffe680"];
+  if(v<=150) return ["Unhealthy for sensitive groups","#ffbd73"];
+  if(v<=200) return ["Unhealthy","#ff9a9a"];
+  if(v<=300) return ["Very unhealthy","#d7a8e8"];
+  return ["Hazardous","#c98a8a"];
+}
+
+function beep(){
+  const o=audio.createOscillator(), g=audio.createGain(), t=audio.currentTime;
+  o.type="square"; g.gain.value=0.2;
+  for(let i=0;i<6;i++) o.frequency.setValueAtTime(i%2?660:990,t+i*0.25);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t+1.5);
+  if(navigator.vibrate) navigator.vibrate([400,200,400]);
+}
+function startAlarm(){
+  if(siren||!audio) return;
+  audio.resume(); beep(); siren=setInterval(beep,2000);
+  $("stop").style.display="block";
+}
+function stopAlarm(){
+  clearInterval(siren); siren=null; $("stop").style.display="none";
+}
+function check(){
+  if(last===null) return;
+  if(last>=+$("limit").value){
+    if(!silenced){
+      startAlarm();
+      if(!audio) $("detail").textContent="⚠ Tap 'Test alarm sound' to enable sound";
+    }
+  } else { silenced=false; stopAlarm(); }
+}
+
+async function load(){
+  const id=++req;
+  try{
+    const r=await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${pos[1]}&longitude=${pos[2]}&current=us_aqi,pm2_5,pm10&timezone=Asia%2FColombo`);
+    if(!r.ok) throw new Error(r.status);
+    const c=(await r.json()).current;
+    if(id!==req) return;
+    if(c.us_aqi==null) throw new Error("no data");
+    last=Math.round(c.us_aqi);
+    const [name,color]=level(last);
+    $("aqi").textContent=last;
+    $("level").textContent=name;
+    $("aqiBox").style.background=color;
+    $("detail").textContent=`PM2.5: ${c.pm2_5} · PM10: ${c.pm10} µg/m³`;
+    $("time").textContent=`${pos[0]} · ${c.time.replace("T"," ")}`;
+    check();
+  }catch(e){
+    if(id!==req) return;
+    $("time").textContent="⚠ Could not get new data. Check your internet connection.";
+  }
+}
+function change(p){
+  pos=p; last=null; silenced=false; stopAlarm();
+  $("aqi").textContent="--"; $("level").textContent="Loading...";
+  $("detail").textContent=""; $("time").textContent=""; $("aqiBox").style.background="";
+  load();
+}
+function unlock(){
+  audio=audio||new (window.AudioContext||window.webkitAudioContext)();
+  audio.resume();
+}
+$("place").onchange=e=>change(places[e.target.value]);
+$("limit").onchange=()=>{silenced=false; stopAlarm(); check();};
+$("test").onclick=()=>{unlock(); beep();};
+$("stop").onclick=()=>{silenced=true; stopAlarm();};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden) load();});
+function save(){
+  const i=+$("place").value;
+  localStorage.setItem("place",i); localStorage.setItem("limit",$("limit").value);
+  if(window.Android) Android.save(places[i][0],places[i][1],places[i][2],+$("limit").value);
+}
+$("place").addEventListener("change",save);
+$("limit").addEventListener("change",save);
+$("place").value=localStorage.getItem("place")||0;
+$("limit").value=localStorage.getItem("limit")||101;
+pos=places[$("place").value];
+save();
+unlock();
+setInterval(load,600000);
+load();
+</script>
+</body>
+</html>
